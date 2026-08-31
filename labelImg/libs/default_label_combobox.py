@@ -25,3 +25,17 @@ class DefaultLabelComboBox(QWidget):
 
         layout.addWidget(self.cb)
         self.setLayout(layout)
+
+    def update_items(self, items):
+        self.items = items
+        current_text = self.cb.currentText()
+        
+        self.cb.blockSignals(True)
+        self.cb.clear()
+        self.cb.addItems(self.items)
+        
+        index = self.cb.findText(current_text)
+        if index >= 0:
+            self.cb.setCurrentIndex(index)
+            
+        self.cb.blockSignals(False)

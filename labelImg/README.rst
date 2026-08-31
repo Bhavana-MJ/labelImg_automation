@@ -175,6 +175,49 @@ Use Docker
 You can pull the image which has all of the installed and required dependencies. `Watch a demo video <https://youtu.be/nw1GexJzbCI>`__
 
 
+Multi-Object Annotation Mode (Custom Feature)
+=============================================
+
+This customized version of LabelImg includes a specialized workflow designed for efficiently annotating datasets containing multiple **Drones** and **Birds**.
+
+Simple Steps to Run the Application
+-----------------------------------
+To run this customized application from the source code:
+
+.. code-block:: shell
+
+    # 1. Install the required Python packages
+    pip3 install pyqt5 lxml
+    
+    # 2. Compile the UI resources (Only needed once)
+    # Note: If you don't have make, run: pyrcc5 -o libs/resources.py resources.qrc
+    make qt5py3
+    
+    # 3. Launch the application
+    python3 labelImg.py
+
+Feature Flowchart & Usage
+-------------------------
+To use the new features, open LabelImg and click **View -> Multi-Object Annotation Mode**.
+
+**Workflow:**
+1. **Open Image** ➔ *RectBox drawing is automatically enabled. Default class is DRONE.*
+2. **Draw Objects** ➔ *Draw as many boxes as you need. They will automatically be labeled as the active class.*
+3. **Switch Classes** ➔ *Press* ``B`` *to switch to BIRD. Press* ``D`` *to switch back to DRONE.*
+4. **Finish** ➔ *Press* ``SPACE`` *to instantly Save, move to the Next Image, and reset the class back to DRONE.*
+
+Multi-Object Shortcuts Reference
+--------------------------------
+====================  ======================================================
+Hotkey                Action in Multi-Object Mode
+====================  ======================================================
+``D``                 Set active class to **Drone**
+``B``                 Set active class to **Bird**
+``SPACE``             **Finish Image:** Save annotations and open next image
+``Ctrl+Z``            **Undo:** Delete the last drawn bounding box
+``ESC``               **Cancel:** Cancel the box currently being drawn
+====================  ======================================================
+
 Usage
 -----
 

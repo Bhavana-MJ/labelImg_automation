@@ -239,6 +239,17 @@ class MainWindow(QMainWindow, WindowMixin):
         verify = action(get_str('verifyImg'), self.verify_image,
                         'space', 'verify', get_str('verifyImgDetail'))
 
+        self.action_mo_drone = action('Drone Mode', self.set_drone_mode, '', 'drone', 'Set active class to Drone', enabled=False)
+        self.action_mo_bird = action('Bird Mode', self.set_bird_mode, '', 'bird', 'Set active class to Bird', enabled=False)
+        self.action_mo_space = action('Finish MO Image', self.finish_multi_object_image, '', 'finish', 'Finish and next', enabled=False)
+        self.action_mo_undo = action('Undo MO Box', self.undo_last_multi_object_shape, '', 'undo', 'Undo last drawn box', enabled=False)
+        
+        # We need to add these actions to the UI so their shortcuts work globally
+        self.addAction(self.action_mo_drone)
+        self.addAction(self.action_mo_bird)
+        self.addAction(self.action_mo_space)
+        self.addAction(self.action_mo_undo)
+
         save = action(get_str('save'), self.save_file,
                       'Ctrl+S', 'save', get_str('saveDetail'), enabled=False)
 
@@ -383,6 +394,7 @@ class MainWindow(QMainWindow, WindowMixin):
         self.actions = Struct(save=save, save_format=save_format, saveAs=save_as, open=open, close=close, resetAll=reset_all, deleteImg=delete_image,
                               lineColor=color1, create=create, delete=delete, edit=edit, copy=copy,
                               createMode=create_mode, editMode=edit_mode, advancedMode=advanced_mode,
+                              openNextImg=open_next_image, verify=verify,
                               shapeLineColor=shape_line_color, shapeFillColor=shape_fill_color,
                               zoom=zoom, zoomIn=zoom_in, zoomOut=zoom_out, zoomOrg=zoom_org,
                               fitWindow=fit_window, fitWidth=fit_width,
@@ -416,6 +428,10 @@ class MainWindow(QMainWindow, WindowMixin):
         self.continuous_mode = QAction('Continuous Annotation Mode', self)
         self.continuous_mode.setCheckable(True)
         self.continuous_mode.setChecked(settings.get(SETTING_CONTINUOUS_MODE, False))
+        self.multi_object_mode = QAction('Multi-Object Annotation Mode', self)
+        self.multi_object_mode.setCheckable(True)
+        self.multi_object_mode.setChecked(settings.get(SETTING_MULTI_OBJECT_MODE, False))
+        self.multi_object_mode.toggled.connect(self.toggle_multi_object_mode)
         # Sync single class mode from PR#106
         self.single_class_mode = QAction(get_str('singleClsMode'), self)
         self.single_class_mode.setShortcut("Ctrl+Shift+S")
@@ -435,6 +451,7 @@ class MainWindow(QMainWindow, WindowMixin):
         add_actions(self.menus.view, (
             self.auto_saving,
             self.continuous_mode,
+            self.multi_object_mode,
             self.single_class_mode,
             self.display_label_option,
             labels, advanced_mode, None,
@@ -539,6 +556,19 @@ class MainWindow(QMainWindow, WindowMixin):
         self.label_coordinates = QLabel('')
         self.statusBar().addPermanentWidget(self.label_coordinates)
 
+        # Multi-Object Mode status label
+        self.multi_object_status = QLabel('')
+        self.statusBar().addPermanentWidget(self.multi_object_status)
+        self.multi_object_status.setVisible(False)
+        self.multi_object_status.setStyleSheet("font-weight: bold; color: blue;")
+        
+        self.mo_active_class = 'Drone'
+        self.mo_drone_count = 0
+        self.mo_bird_count = 0
+        
+        if self.multi_object_mode.isChecked():
+            self.toggle_multi_object_mode(True)
+
         # Open Dir if default file
         if self.file_path and os.path.isdir(self.file_path):
             self.open_dir_dialog(dir_path=self.file_path, silent=True)
@@ -597,6 +627,78 @@ class MainWindow(QMainWindow, WindowMixin):
             self.dock.setFeatures(self.dock.features() | self.dock_features)
         else:
             self.dock.setFeatures(self.dock.features() ^ self.dock_features)
+
+    def toggle_multi_object_mode(self, value=True):
+        if value:
+            self.mo_active_class = 'Drone'
+            self.update_mo_status()
+            self.multi_object_status.setVisible(True)
+            self.actions.openNextImg.setShortcut('')
+            self.actions.verify.setShortcut('')
+            self.action_mo_drone.setShortcut('d')
+            self.action_mo_drone.setEnabled(True)
+            self.action_mo_bird.setShortcut('b')
+            self.action_mo_bird.setEnabled(True)
+            self.action_mo_space.setShortcut('space')
+            self.action_mo_space.setEnabled(True)
+            self.action_mo_undo.setShortcut('Ctrl+z')
+            self.action_mo_undo.setEnabled(True)
+        else:
+            self.multi_object_status.setVisible(False)
+            self.action_mo_drone.setShortcut('')
+            self.action_mo_drone.setEnabled(False)
+            self.action_mo_bird.setShortcut('')
+            self.action_mo_bird.setEnabled(False)
+            self.action_mo_space.setShortcut('')
+            self.action_mo_space.setEnabled(False)
+            self.action_mo_undo.setShortcut('')
+            self.action_mo_undo.setEnabled(False)
+            self.actions.openNextImg.setShortcut('d')
+            self.actions.verify.setShortcut('space')
+        self.settings[SETTING_MULTI_OBJECT_MODE] = value
+        
+    def update_mo_status(self):
+        self.multi_object_status.setText(f'MULTI OBJECT | {self.mo_active_class.upper()} | Drone: {self.mo_drone_count} Bird: {self.mo_bird_count}')
+        
+    def set_drone_mode(self):
+        if self.multi_object_mode.isChecked():
+            self.mo_active_class = 'Drone'
+            self.update_mo_status()
+            
+    def set_bird_mode(self):
+        if self.multi_object_mode.isChecked():
+            self.mo_active_class = 'Bird'
+            self.update_mo_status()
+            
+    def finish_multi_object_image(self):
+        if self.multi_object_mode.isChecked():
+            self.save_file()
+            self.open_next_image()
+            
+    def undo_last_multi_object_shape(self):
+        if not self.canvas.shapes:
+            return
+        last_shape = self.canvas.shapes.pop()
+        if self.canvas.selected_shape == last_shape:
+            self.canvas.selected_shape = None
+        if self.canvas.h_shape == last_shape:
+            self.canvas.h_shape = None
+            self.canvas.h_vertex = None
+            
+        if last_shape.label.lower() == 'drone' and self.mo_drone_count > 0:
+            self.mo_drone_count -= 1
+        elif last_shape.label.lower() == 'bird' and self.mo_bird_count > 0:
+            self.mo_bird_count -= 1
+            
+        self.remove_label(last_shape)
+        
+        self.update_mo_status()
+        self.canvas.repaint()
+        self.set_dirty()
+        if self.no_shapes():
+            for action in self.actions.onShapesPresent:
+                action.setEnabled(False)
+
 
     def populate_mode_actions(self):
         if self.beginner():
@@ -716,9 +818,13 @@ class MainWindow(QMainWindow, WindowMixin):
         if not drawing and self.beginner():
             # Cancel creation.
             print('Cancel creation.')
-            self.canvas.set_editing(True)
-            self.canvas.restore_cursor()
-            self.actions.create.setEnabled(True)
+            if self.multi_object_mode.isChecked():
+                # Keep drawing active for multi-object mode
+                pass
+            else:
+                self.canvas.set_editing(True)
+                self.canvas.restore_cursor()
+                self.actions.create.setEnabled(True)
 
     def toggle_draw_mode(self, edit=True):
         self.canvas.set_editing(edit)
@@ -937,7 +1043,8 @@ class MainWindow(QMainWindow, WindowMixin):
                 self.label_list.item(i).setCheckState(2)
 
     def default_label_combo_selection_changed(self, index):
-        self.default_label=self.label_hist[index]
+        if index >= 0 and index < len(self.label_hist):
+            self.default_label=self.label_hist[index]
 
     def label_selection_changed(self):
         item = self.current_item()
@@ -964,7 +1071,9 @@ class MainWindow(QMainWindow, WindowMixin):
 
         position MUST be in global coordinates.
         """
-        if not self.use_default_label_checkbox.isChecked():
+        if self.multi_object_mode.isChecked():
+            text = self.mo_active_class
+        elif not self.use_default_label_checkbox.isChecked():
             if len(self.label_hist) > 0:
                 self.label_dialog = LabelDialog(
                     parent=self, list_item=self.label_hist)
@@ -994,8 +1103,21 @@ class MainWindow(QMainWindow, WindowMixin):
 
             if text not in self.label_hist:
                 self.label_hist.append(text)
+                self.default_label_combo_box.update_items(self.label_hist)
             
-            if self.continuous_mode.isChecked():
+            if self.multi_object_mode.isChecked():
+                # update count
+                if text.lower() == 'drone':
+                    self.mo_drone_count += 1
+                elif text.lower() == 'bird':
+                    self.mo_bird_count += 1
+                self.update_mo_status()
+                # reactivate RectBox
+                if self.beginner():
+                    self.create_shape()
+                else:
+                    self.set_create_mode()
+            elif self.continuous_mode.isChecked():
                 self.save_file()
                 self.open_next_image()
         else:
@@ -1177,7 +1299,16 @@ class MainWindow(QMainWindow, WindowMixin):
 
             self.canvas.setFocus(True)
             
-            if self.continuous_mode.isChecked():
+            if self.multi_object_mode.isChecked():
+                self.mo_drone_count = 0
+                self.mo_bird_count = 0
+                self.mo_active_class = 'Drone'
+                self.update_mo_status()
+                if self.beginner():
+                    self.create_shape()
+                else:
+                    self.set_create_mode()
+            elif self.continuous_mode.isChecked():
                 if self.beginner():
                     self.create_shape()
                 else:
@@ -1286,6 +1417,7 @@ class MainWindow(QMainWindow, WindowMixin):
 
         settings[SETTING_AUTO_SAVE] = self.auto_saving.isChecked()
         settings[SETTING_CONTINUOUS_MODE] = self.continuous_mode.isChecked()
+        settings[SETTING_MULTI_OBJECT_MODE] = self.multi_object_mode.isChecked()
         settings[SETTING_SINGLE_CLASS] = self.single_class_mode.isChecked()
         settings[SETTING_PAINT_LABEL] = self.display_label_option.isChecked()
         settings[SETTING_DRAW_SQUARE] = self.draw_squares_option.isChecked()
