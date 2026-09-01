@@ -671,12 +671,12 @@ class MainWindow(QMainWindow, WindowMixin):
             self.update_mo_status()
             
     def finish_multi_object_image(self):
-        if self.multi_object_mode.isChecked():
+        if self.multi_object_mode.isChecked() and self.file_path:
             self.save_file()
             self.open_next_image()
             
     def undo_last_multi_object_shape(self):
-        if not self.canvas.shapes:
+        if not self.canvas.shapes or not self.file_path:
             return
         last_shape = self.canvas.shapes.pop()
         if self.canvas.selected_shape == last_shape:
@@ -1620,6 +1620,8 @@ class MainWindow(QMainWindow, WindowMixin):
                 saved_path = os.path.join(ustr(self.default_save_dir), saved_file_name)
                 self._save_file(saved_path)
         else:
+            if not self.file_path:
+                return
             image_file_dir = os.path.dirname(self.file_path)
             image_file_name = os.path.basename(self.file_path)
             saved_file_name = os.path.splitext(image_file_name)[0]
