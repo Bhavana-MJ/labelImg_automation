@@ -94,10 +94,11 @@ class YoloReader:
 
         # print (file_path, self.class_list_path)
 
-        classes_file = open(self.class_list_path, 'r')
-        self.classes = classes_file.read().strip('\n').split('\n')
-
-        # print (self.classes)
+        try:
+            with open(self.class_list_path, 'r') as classes_file:
+                self.classes = classes_file.read().strip('\n').split('\n')
+        except FileNotFoundError:
+            self.classes = []
 
         img_size = [image.height(), image.width(),
                     1 if image.isGrayscale() else 3]
@@ -119,7 +120,10 @@ class YoloReader:
         self.shapes.append((label, points, None, None, difficult))
 
     def yolo_line_to_shape(self, class_index, x_center, y_center, w, h):
-        label = self.classes[int(class_index)]
+        try:
+            label = self.classes[int(class_index)]
+        except (IndexError, ValueError):
+            label = str(class_index)
 
         x_min = max(float(x_center) - float(w) / 2, 0)
         x_max = min(float(x_center) + float(w) / 2, 1)
