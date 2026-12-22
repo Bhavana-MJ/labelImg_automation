@@ -293,6 +293,18 @@ class MainWindow(QMainWindow, WindowMixin):
         copy = action(get_str('dupBox'), self.copy_selected_shape,
                       'Ctrl+D', 'copy', get_str('dupBoxDetail'),
                       enabled=False)
+        rotate_left = action('Rotate Left (5°)', partial(self.rotate_selected_shape, -5.0),
+                             'q', 'undo', 'Rotate selected box counter-clockwise by 5°',
+                             enabled=False)
+        rotate_right = action('Rotate Right (5°)', partial(self.rotate_selected_shape, 5.0),
+                              'e', 'redo', 'Rotate selected box clockwise by 5°',
+                              enabled=False)
+        rotate_left_fine = action('Tilt Left (1°)', partial(self.rotate_selected_shape, -1.0),
+                                  'Shift+Q', 'undo', 'Tilt selected box counter-clockwise by 1°',
+                                  enabled=False)
+        rotate_right_fine = action('Tilt Right (1°)', partial(self.rotate_selected_shape, 1.0),
+                                   'Shift+E', 'redo', 'Tilt selected box clockwise by 1°',
+                                   enabled=False)
 
         advanced_mode = action(get_str('advancedMode'), self.toggle_advanced_mode,
                                'Ctrl+Shift+A', 'expert', get_str('advancedModeDetail'),
@@ -393,6 +405,8 @@ class MainWindow(QMainWindow, WindowMixin):
         # Store actions for further handling.
         self.actions = Struct(save=save, save_format=save_format, saveAs=save_as, open=open, close=close, resetAll=reset_all, deleteImg=delete_image,
                               lineColor=color1, create=create, delete=delete, edit=edit, copy=copy,
+                              rotateLeft=rotate_left, rotateRight=rotate_right,
+                              rotateLeftFine=rotate_left_fine, rotateRightFine=rotate_right_fine,
                               createMode=create_mode, editMode=edit_mode, advancedMode=advanced_mode,
                               openNextImg=open_next_image, verify=verify,
                               shapeLineColor=shape_line_color, shapeFillColor=shape_fill_color,
@@ -405,10 +419,12 @@ class MainWindow(QMainWindow, WindowMixin):
                                   open, open_dir, save, save_as, close, reset_all, quit),
                               beginner=(), advanced=(),
                               editMenu=(edit, copy, delete,
+                                        None, rotate_left, rotate_right, rotate_left_fine, rotate_right_fine,
                                         None, color1, self.draw_squares_option),
-                              beginnerContext=(create, edit, copy, delete),
+                              beginnerContext=(create, edit, copy, delete, None, rotate_left, rotate_right),
                               advancedContext=(create_mode, edit_mode, edit, copy,
-                                               delete, shape_line_color, shape_fill_color),
+                                               delete, rotate_left, rotate_right,
+                                               shape_line_color, shape_fill_color),
                               onLoadActive=(
                                   close, create, create_mode, edit_mode),
                               onShapesPresent=(save_as, hide_all, show_all))
@@ -921,6 +937,16 @@ class MainWindow(QMainWindow, WindowMixin):
         self.actions.edit.setEnabled(selected)
         self.actions.shapeLineColor.setEnabled(selected)
         self.actions.shapeFillColor.setEnabled(selected)
+        self.actions.rotateLeft.setEnabled(selected)
+        self.actions.rotateRight.setEnabled(selected)
+        self.actions.rotateLeftFine.setEnabled(selected)
+        self.actions.rotateRightFine.setEnabled(selected)
+
+    def rotate_selected_shape(self, delta_deg):
+        if self.canvas.rotate_selected_shape(delta_deg):
+            self.set_dirty()
+            if self.canvas.selected_shape:
+                self.statusBar().showMessage('Angle: %.1f°' % self.canvas.selected_shape.angle)
 
     def add_label(self, shape):
         shape.paint_label = self.display_label_option.isChecked()
@@ -959,6 +985,12 @@ class MainWindow(QMainWindow, WindowMixin):
                 shape.add_point(QPointF(x, y))
             shape.difficult = difficult
             shape.close()
+            if len(shape.points) == 4:
+                import math
+                shape.angle = math.degrees(
+                    math.atan2(shape.points[1].y() - shape.points[0].y(),
+                               shape.points[1].x() - shape.points[0].x())
+                ) % 360.0
             s.append(shape)
 
             if line_color:

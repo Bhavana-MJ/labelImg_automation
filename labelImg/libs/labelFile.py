@@ -75,8 +75,11 @@ class LabelFile(object):
             label = shape['label']
             # Add Chris
             difficult = int(shape['difficult'])
-            bnd_box = LabelFile.convert_points_to_bnd_box(points)
-            writer.add_bnd_box(bnd_box[0], bnd_box[1], bnd_box[2], bnd_box[3], label, difficult)
+            if LabelFile.is_rotated_points(points):
+                writer.add_rotated_bnd_box(points, label, difficult)
+            else:
+                bnd_box = LabelFile.convert_points_to_bnd_box(points)
+                writer.add_bnd_box(bnd_box[0], bnd_box[1], bnd_box[2], bnd_box[3], label, difficult)
 
         writer.save(target_file=filename)
         return
@@ -105,8 +108,11 @@ class LabelFile(object):
             label = shape['label']
             # Add Chris
             difficult = int(shape['difficult'])
-            bnd_box = LabelFile.convert_points_to_bnd_box(points)
-            writer.add_bnd_box(bnd_box[0], bnd_box[1], bnd_box[2], bnd_box[3], label, difficult)
+            if LabelFile.is_rotated_points(points):
+                writer.add_obb_box(points, label, difficult)
+            else:
+                bnd_box = LabelFile.convert_points_to_bnd_box(points)
+                writer.add_bnd_box(bnd_box[0], bnd_box[1], bnd_box[2], bnd_box[3], label, difficult)
 
         writer.save(target_file=filename, class_list=class_list)
         return
@@ -142,6 +148,14 @@ class LabelFile(object):
                     imageData=b64encode(imageData)),
                     f, ensure_ascii=True, indent=2)
     '''
+
+    @staticmethod
+    def is_rotated_points(points):
+        if len(points) != 4:
+            return False
+        dx = points[1][0] - points[0][0]
+        dy = points[1][1] - points[0][1]
+        return abs(dy) > 1e-2 or dx < -1e-2
 
     @staticmethod
     def is_label_file(filename):

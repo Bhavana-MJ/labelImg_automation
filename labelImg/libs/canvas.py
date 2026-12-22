@@ -9,6 +9,8 @@ except ImportError:
 
 # from PyQt4.QtOpenGL import *
 
+import math
+
 from libs.shape import Shape
 from libs.utils import distance
 
@@ -65,6 +67,7 @@ class Canvas(QWidget):
         self.setFocusPolicy(Qt.WheelFocus)
         self.verified = False
         self.draw_square = False
+        self.rotating = False
 
         # initialisation for panning
         self.pan_initial_pos = QPoint()
@@ -177,16 +180,24 @@ class Canvas(QWidget):
 
         # Polygon/Vertex moving.
         if Qt.LeftButton & ev.buttons():
-            if self.selected_vertex():
+            if self.rotating and self.selected_shape:
+                c = self.selected_shape.center()
+                a1 = math.atan2(self.prev_point.y() - c.y(), self.prev_point.x() - c.x())
+                a2 = math.atan2(pos.y() - c.y(), pos.x() - c.x())
+                delta_deg = math.degrees(a2 - a1)
+                if abs(delta_deg) > 1e-4:
+                    self.rotate_selected_shape(delta_deg)
+                self.prev_point = pos
+                self.parent().window().label_coordinates.setText(
+                    'Angle: %.1f° / X: %d; Y: %d' % (self.selected_shape.angle, pos.x(), pos.y()))
+            elif self.selected_vertex():
                 self.bounded_move_vertex(pos)
                 self.shapeMoved.emit()
                 self.repaint()
 
                 # Display annotation width and height while moving vertex
-                point1 = self.h_shape[1]
-                point3 = self.h_shape[3]
-                current_width = abs(point1.x() - point3.x())
-                current_height = abs(point1.y() - point3.y())
+                current_width = distance(self.h_shape[1] - self.h_shape[0])
+                current_height = distance(self.h_shape[2] - self.h_shape[1])
                 self.parent().window().label_coordinates.setText(
                         'Width: %d, Height: %d / X: %d; Y: %d' % (current_width, current_height, pos.x(), pos.y()))
             elif self.selected_shape and self.prev_point:
@@ -196,10 +207,8 @@ class Canvas(QWidget):
                 self.repaint()
 
                 # Display annotation width and height while moving shape
-                point1 = self.selected_shape[1]
-                point3 = self.selected_shape[3]
-                current_width = abs(point1.x() - point3.x())
-                current_height = abs(point1.y() - point3.y())
+                current_width = distance(self.selected_shape[1] - self.selected_shape[0])
+                current_height = distance(self.selected_shape[2] - self.selected_shape[1])
                 self.parent().window().label_coordinates.setText(
                         'Width: %d, Height: %d / X: %d; Y: %d' % (current_width, current_height, pos.x(), pos.y()))
             else:
@@ -210,11 +219,21 @@ class Canvas(QWidget):
                 self.update()
             return
 
-        # Just hovering over the canvas, 2 possibilities:
+        # Just hovering over the canvas, 3 possibilities:
+        # - Hovering over rotation handle of selected shape
         # - Highlight shapes
         # - Highlight vertex
         # Update shape/vertex fill and tooltip value accordingly.
         self.setToolTip("Image")
+        if self.selected_shape and self.isVisible(self.selected_shape) and self.selected_shape.near_rotation_handle(pos, self.epsilon):
+            if self.selected_vertex():
+                self.h_shape.highlight_clear()
+            self.h_vertex, self.h_shape = None, None
+            self.override_cursor(CURSOR_POINT)
+            self.setToolTip("Click & drag to rotate shape '%s'" % self.selected_shape.label)
+            self.setStatusTip(self.toolTip())
+            self.update()
+            return
         priority_list = self.shapes + ([self.selected_shape] if self.selected_shape else [])
         for shape in reversed([s for s in priority_list if self.isVisible(s)]):
             # Look for a nearby vertex to highlight. If that fails,
@@ -261,6 +280,12 @@ class Canvas(QWidget):
         if ev.button() == Qt.LeftButton:
             if self.drawing():
                 self.handle_drawing(pos)
+            elif self.selected_shape and self.isVisible(self.selected_shape) and self.selected_shape.near_rotation_handle(pos, self.epsilon):
+                self.rotating = True
+                self.prev_point = pos
+                self.override_cursor(CURSOR_POINT)
+                self.update()
+                return
             else:
                 selection = self.select_shape_point(pos)
                 self.prev_point = pos
@@ -284,6 +309,10 @@ class Canvas(QWidget):
                 # Cancel the move by deleting the shadow copy.
                 self.selected_shape_copy = None
                 self.repaint()
+        elif ev.button() == Qt.LeftButton and self.rotating:
+            self.rotating = False
+            self.override_cursor(CURSOR_POINT)
+            self.update()
         elif ev.button() == Qt.LeftButton and self.selected_shape:
             if self.selected_vertex():
                 self.override_cursor(CURSOR_POINT)
@@ -397,41 +426,74 @@ class Canvas(QWidget):
 
         return x, y, False
 
+    def rotate_selected_shape(self, delta_deg):
+        if not self.selected_shape or len(self.selected_shape.points) != 4:
+            return False
+        c = self.selected_shape.center()
+        rad = math.radians(delta_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        for p in self.selected_shape.points:
+            dx = p.x() - c.x()
+            dy = p.y() - c.y()
+            np = QPointF(c.x() + dx * cos_a - dy * sin_a,
+                         c.y() + dx * sin_a + dy * cos_a)
+            if not self.pixmap.isNull() and self.out_of_pixmap(np):
+                return False
+        self.selected_shape.rotate(delta_deg)
+        self.shapeMoved.emit()
+        self.repaint()
+        return True
+
     def bounded_move_vertex(self, pos):
         index, shape = self.h_vertex, self.h_shape
-        point = shape[index]
         if self.out_of_pixmap(pos):
             size = self.pixmap.size()
             clipped_x = min(max(0, pos.x()), size.width())
             clipped_y = min(max(0, pos.y()), size.height())
             pos = QPointF(clipped_x, clipped_y)
 
-        if self.draw_square:
-            opposite_point_index = (index + 2) % 4
-            opposite_point = shape[opposite_point_index]
-
-            min_size = min(abs(pos.x() - opposite_point.x()), abs(pos.y() - opposite_point.y()))
-            direction_x = -1 if pos.x() - opposite_point.x() < 0 else 1
-            direction_y = -1 if pos.y() - opposite_point.y() < 0 else 1
-            shift_pos = QPointF(opposite_point.x() + direction_x * min_size - point.x(),
-                                opposite_point.y() + direction_y * min_size - point.y())
-        else:
-            shift_pos = pos - point
-
-        shape.move_vertex_by(index, shift_pos)
-
+        opposite_index = (index + 2) % 4
         left_index = (index + 1) % 4
         right_index = (index + 3) % 4
-        left_shift = None
-        right_shift = None
-        if index % 2 == 0:
-            right_shift = QPointF(shift_pos.x(), 0)
-            left_shift = QPointF(0, shift_pos.y())
+        opp = shape[opposite_index]
+        adj1 = shape[left_index]
+        adj2 = shape[right_index]
+
+        e1 = adj1 - opp
+        e2 = adj2 - opp
+        len1 = math.hypot(e1.x(), e1.y())
+        len2 = math.hypot(e2.x(), e2.y())
+
+        if len1 > 1e-6 and len2 > 1e-6:
+            u1 = QPointF(e1.x() / len1, e1.y() / len1)
+            u2 = QPointF(e2.x() / len2, e2.y() / len2)
         else:
-            left_shift = QPointF(shift_pos.x(), 0)
-            right_shift = QPointF(0, shift_pos.y())
-        shape.move_vertex_by(right_index, right_shift)
-        shape.move_vertex_by(left_index, left_shift)
+            rad = math.radians(shape.angle)
+            u1 = QPointF(math.cos(rad), math.sin(rad))
+            u2 = QPointF(-math.sin(rad), math.cos(rad))
+
+        d = pos - opp
+        proj1 = d.x() * u1.x() + d.y() * u1.y()
+        proj2 = d.x() * u2.x() + d.y() * u2.y()
+
+        if self.draw_square:
+            min_size = min(abs(proj1), abs(proj2))
+            proj1 = min_size if proj1 >= 0 else -min_size
+            proj2 = min_size if proj2 >= 0 else -min_size
+
+        new_adj1 = QPointF(opp.x() + proj1 * u1.x(), opp.y() + proj1 * u1.y())
+        new_adj2 = QPointF(opp.x() + proj2 * u2.x(), opp.y() + proj2 * u2.y())
+        new_pos = QPointF(opp.x() + proj1 * u1.x() + proj2 * u2.x(),
+                          opp.y() + proj1 * u1.y() + proj2 * u2.y())
+
+        if not self.pixmap.isNull():
+            if self.out_of_pixmap(new_adj1) or self.out_of_pixmap(new_adj2) or self.out_of_pixmap(new_pos):
+                return
+
+        shape[index] = new_pos
+        shape[left_index] = new_adj1
+        shape[right_index] = new_adj2
 
     def bounded_move_shape(self, shape, pos):
         if self.out_of_pixmap(pos):

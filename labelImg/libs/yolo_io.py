@@ -20,9 +20,13 @@ class YOLOWriter:
         self.verified = False
 
     def add_bnd_box(self, x_min, y_min, x_max, y_max, name, difficult):
-        bnd_box = {'xmin': x_min, 'ymin': y_min, 'xmax': x_max, 'ymax': y_max}
+        bnd_box = {'xmin': x_min, 'ymin': y_min, 'xmax': x_max, 'ymax': y_max, 'obb': False}
         bnd_box['name'] = name
         bnd_box['difficult'] = difficult
+        self.box_list.append(bnd_box)
+
+    def add_obb_box(self, points, name, difficult):
+        bnd_box = {'points': points, 'name': name, 'difficult': difficult, 'obb': True}
         self.box_list.append(bnd_box)
 
     def bnd_box_to_yolo_line(self, box, class_list=[]):
@@ -64,9 +68,21 @@ class YOLOWriter:
 
 
         for box in self.box_list:
-            class_index, x_center, y_center, w, h = self.bnd_box_to_yolo_line(box, class_list)
-            # print (classIndex, x_center, y_center, w, h)
-            out_file.write("%d %.6f %.6f %.6f %.6f\n" % (class_index, x_center, y_center, w, h))
+            if box.get('obb'):
+                box_name = box['name']
+                if box_name not in class_list:
+                    class_list.append(box_name)
+                class_index = class_list.index(box_name)
+                coords = []
+                for px, py in box['points']:
+                    coords.append(float(px) / self.img_size[1])
+                    coords.append(float(py) / self.img_size[0])
+                coord_str = ' '.join('%.6f' % c for c in coords)
+                out_file.write('%d %s\n' % (class_index, coord_str))
+            else:
+                class_index, x_center, y_center, w, h = self.bnd_box_to_yolo_line(box, class_list)
+                # print (classIndex, x_center, y_center, w, h)
+                out_file.write("%d %.6f %.6f %.6f %.6f\n" % (class_index, x_center, y_center, w, h))
 
         # print (classList)
         # print (out_class_file)
@@ -138,10 +154,25 @@ class YoloReader:
         return label, x_min, y_min, x_max, y_max
 
     def parse_yolo_format(self):
-        bnd_box_file = open(self.file_path, 'r')
-        for bndBox in bnd_box_file:
-            class_index, x_center, y_center, w, h = bndBox.strip().split(' ')
-            label, x_min, y_min, x_max, y_max = self.yolo_line_to_shape(class_index, x_center, y_center, w, h)
-
-            # Caveat: difficult flag is discarded when saved as yolo format.
-            self.add_shape(label, x_min, y_min, x_max, y_max, False)
+        with open(self.file_path, 'r') as bnd_box_file:
+            for bndBox in bnd_box_file:
+                parts = bndBox.strip().split()
+                if not parts:
+                    continue
+                if len(parts) == 9:
+                    class_index = parts[0]
+                    try:
+                        label = self.classes[int(class_index)]
+                    except (IndexError, ValueError):
+                        label = str(class_index)
+                    coords = [float(v) for v in parts[1:]]
+                    points = [
+                        (coords[i] * self.img_size[1], coords[i + 1] * self.img_size[0])
+                        for i in range(0, 8, 2)
+                    ]
+                    self.shapes.append((label, points, None, None, False))
+                elif len(parts) == 5:
+                    class_index, x_center, y_center, w, h = parts
+                    label, x_min, y_min, x_max, y_max = self.yolo_line_to_shape(class_index, x_center, y_center, w, h)
+                    # Caveat: difficult flag is discarded when saved as yolo format.
+                    self.add_shape(label, x_min, y_min, x_max, y_max, False)

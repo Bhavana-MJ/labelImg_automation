@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf8 -*-
+import math
 import sys
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element, SubElement
@@ -78,9 +79,24 @@ class PascalVocWriter:
         return top
 
     def add_bnd_box(self, x_min, y_min, x_max, y_max, name, difficult):
-        bnd_box = {'xmin': x_min, 'ymin': y_min, 'xmax': x_max, 'ymax': y_max}
+        bnd_box = {'xmin': x_min, 'ymin': y_min, 'xmax': x_max, 'ymax': y_max, 'rotated': False}
         bnd_box['name'] = name
         bnd_box['difficult'] = difficult
+        self.box_list.append(bnd_box)
+
+    def add_rotated_bnd_box(self, points, name, difficult):
+        cx = sum(p[0] for p in points) / 4.0
+        cy = sum(p[1] for p in points) / 4.0
+        w = math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1])
+        h = math.hypot(points[2][0] - points[1][0], points[2][1] - points[1][1])
+        angle = math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0])
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        bnd_box = {
+            'xmin': min(xs), 'ymin': min(ys), 'xmax': max(xs), 'ymax': max(ys),
+            'cx': cx, 'cy': cy, 'w': w, 'h': h, 'angle': angle,
+            'rotated': True, 'name': name, 'difficult': difficult
+        }
         self.box_list.append(bnd_box)
 
     def append_objects(self, top):
@@ -99,15 +115,21 @@ class PascalVocWriter:
                 truncated.text = "0"
             difficult = SubElement(object_item, 'difficult')
             difficult.text = str(bool(each_object['difficult']) & 1)
-            bnd_box = SubElement(object_item, 'bndbox')
-            x_min = SubElement(bnd_box, 'xmin')
-            x_min.text = str(each_object['xmin'])
-            y_min = SubElement(bnd_box, 'ymin')
-            y_min.text = str(each_object['ymin'])
-            x_max = SubElement(bnd_box, 'xmax')
-            x_max.text = str(each_object['xmax'])
-            y_max = SubElement(bnd_box, 'ymax')
-            y_max.text = str(each_object['ymax'])
+            if each_object.get('rotated'):
+                robnd_box = SubElement(object_item, 'robndbox')
+                for tag, key in (('cx', 'cx'), ('cy', 'cy'), ('w', 'w'), ('h', 'h'), ('angle', 'angle')):
+                    el = SubElement(robnd_box, tag)
+                    el.text = str(round(each_object[key], 6))
+            else:
+                bnd_box = SubElement(object_item, 'bndbox')
+                x_min = SubElement(bnd_box, 'xmin')
+                x_min.text = str(each_object['xmin'])
+                y_min = SubElement(bnd_box, 'ymin')
+                y_min.text = str(each_object['ymin'])
+                x_max = SubElement(bnd_box, 'xmax')
+                x_max.text = str(each_object['xmax'])
+                y_max = SubElement(bnd_box, 'ymax')
+                y_max.text = str(each_object['ymax'])
 
     def save(self, target_file=None):
         root = self.gen_xml()
@@ -148,6 +170,20 @@ class PascalVocReader:
         points = [(x_min, y_min), (x_max, y_min), (x_max, y_max), (x_min, y_max)]
         self.shapes.append((label, points, None, None, difficult))
 
+    def add_rotated_shape(self, label, robnd_box, difficult):
+        cx = float(robnd_box.find('cx').text)
+        cy = float(robnd_box.find('cy').text)
+        w = float(robnd_box.find('w').text)
+        h = float(robnd_box.find('h').text)
+        angle = float(robnd_box.find('angle').text)
+        cos_a = math.cos(angle)
+        sin_a = math.sin(angle)
+        hw, hh = w / 2.0, h / 2.0
+        corners = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+        points = [(cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+                  for dx, dy in corners]
+        self.shapes.append((label, points, None, None, difficult))
+
     def parse_xml(self):
         assert self.file_path.endswith(XML_EXT), "Unsupported file format"
         parser = etree.XMLParser(encoding=ENCODE_METHOD)
@@ -161,11 +197,16 @@ class PascalVocReader:
             self.verified = False
 
         for object_iter in xml_tree.findall('object'):
-            bnd_box = object_iter.find("bndbox")
             label = object_iter.find('name').text
             # Add chris
             difficult = False
             if object_iter.find('difficult') is not None:
                 difficult = bool(int(object_iter.find('difficult').text))
-            self.add_shape(label, bnd_box, difficult)
+            robnd_box = object_iter.find("robndbox")
+            if robnd_box is not None:
+                self.add_rotated_shape(label, robnd_box, difficult)
+            else:
+                bnd_box = object_iter.find("bndbox")
+                if bnd_box is not None:
+                    self.add_shape(label, bnd_box, difficult)
         return True

@@ -10,6 +10,7 @@ except ImportError:
     from PyQt4.QtCore import *
 
 from libs.utils import distance
+import math
 import sys
 
 DEFAULT_LINE_COLOR = QColor(0, 255, 0, 128)
@@ -45,6 +46,7 @@ class Shape(object):
         self.selected = False
         self.difficult = difficult
         self.paint_label = paint_label
+        self.angle = 0.0
 
         self._highlight_index = None
         self._highlight_mode = self.NEAR_VERTEX
@@ -134,6 +136,20 @@ class Shape(object):
                 color = self.select_fill_color if self.selected else self.fill_color
                 painter.fillPath(line_path, color)
 
+            if self.selected and self.is_closed() and len(self.points) == 4:
+                handle_pos = self.rotation_handle_pos()
+                if handle_pos is not None:
+                    top_mid = QPointF((self.points[0].x() + self.points[1].x()) / 2.0,
+                                      (self.points[0].y() + self.points[1].y()) / 2.0)
+                    handle_pen = QPen(QColor(0, 220, 255))
+                    handle_pen.setWidth(max(1, int(round(1.5 / self.scale))))
+                    painter.setPen(handle_pen)
+                    painter.drawLine(top_mid, handle_pos)
+                    r = (self.point_size / 2.0) / self.scale
+                    painter.setBrush(QColor(0, 220, 255))
+                    painter.drawEllipse(handle_pos, r, r)
+                    painter.setBrush(Qt.NoBrush)
+
     def draw_vertex(self, path, i):
         d = self.point_size / self.scale
         shape = self.point_type
@@ -179,6 +195,64 @@ class Shape(object):
     def move_vertex_by(self, i, offset):
         self.points[i] = self.points[i] + offset
 
+    def center(self):
+        if not self.points:
+            return QPointF(0, 0)
+        sx = sum(p.x() for p in self.points) / len(self.points)
+        sy = sum(p.y() for p in self.points) / len(self.points)
+        return QPointF(sx, sy)
+
+    def rotate(self, delta_deg):
+        if not self.points:
+            return
+        c = self.center()
+        rad = math.radians(delta_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        new_points = []
+        for p in self.points:
+            dx = p.x() - c.x()
+            dy = p.y() - c.y()
+            nx = c.x() + dx * cos_a - dy * sin_a
+            ny = c.y() + dx * sin_a + dy * cos_a
+            new_points.append(QPointF(nx, ny))
+        self.points = new_points
+        self.angle = (self.angle + delta_deg) % 360.0
+
+    def rotation_handle_pos(self):
+        if len(self.points) != 4:
+            return None
+        p0, p1 = self.points[0], self.points[1]
+        mid = QPointF((p0.x() + p1.x()) / 2.0, (p0.y() + p1.y()) / 2.0)
+        dx = p1.x() - p0.x()
+        dy = p1.y() - p0.y()
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            return QPointF(mid.x(), mid.y() - 24.0 / self.scale)
+        # Candidate normal perpendicular to edge p0->p1
+        nx, ny = dy / length, -dx / length
+        c = self.center()
+        # Ensure normal points outward from center
+        if (mid.x() - c.x()) * nx + (mid.y() - c.y()) * ny < 0:
+            nx, ny = -nx, -ny
+        offset = 24.0 / self.scale
+        return QPointF(mid.x() + nx * offset, mid.y() + ny * offset)
+
+    def near_rotation_handle(self, point, epsilon):
+        if not self.selected or not self.is_closed() or len(self.points) != 4:
+            return False
+        handle_pos = self.rotation_handle_pos()
+        if handle_pos is None:
+            return False
+        return distance(handle_pos - point) <= epsilon
+
+    def is_rotated(self):
+        if len(self.points) != 4:
+            return False
+        dx = self.points[1].x() - self.points[0].x()
+        dy = self.points[1].y() - self.points[0].y()
+        return abs(dy) > 1e-2 or dx < -1e-2
+
     def highlight_vertex(self, i, action):
         self._highlight_index = i
         self._highlight_mode = action
@@ -197,6 +271,7 @@ class Shape(object):
         if self.fill_color != Shape.fill_color:
             shape.fill_color = self.fill_color
         shape.difficult = self.difficult
+        shape.angle = self.angle
         return shape
 
     def __len__(self):
