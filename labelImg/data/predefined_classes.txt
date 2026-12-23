@@ -1,15 +1,15 @@
-dog
-person
-cat
-tv
-car
-meatballs
-marinara sauce
-tomato soup
-chicken noodle soup
-french onion soup
-chicken breast
-ribs
-pulled pork
-hamburger
-cavity
+Human
+Railing
+Sleepers
+Clamps
+Screws
+CMS Crossing
+Trespassing
+No Human
+No Railing
+No Sleepers
+No Clamps
+No Screws
+No CMS Crossing
+No Trespassing
+

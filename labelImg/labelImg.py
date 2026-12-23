@@ -1793,6 +1793,8 @@ class MainWindow(QMainWindow, WindowMixin):
             with codecs.open(predef_classes_file, 'r', 'utf8') as f:
                 for line in f:
                     line = line.strip()
+                    if not line:
+                        continue
                     if self.label_hist is None:
                         self.label_hist = [line]
                     else:
@@ -1818,7 +1820,7 @@ class MainWindow(QMainWindow, WindowMixin):
             return
 
         self.set_format(FORMAT_YOLO)
-        t_yolo_parse_reader = YoloReader(txt_path, self.image)
+        t_yolo_parse_reader = YoloReader(txt_path, self.image, fallback_classes=self.label_hist)
         shapes = t_yolo_parse_reader.get_shapes()
         print(shapes)
         self.load_labels(shapes)

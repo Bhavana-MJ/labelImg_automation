@@ -96,7 +96,7 @@ class YOLOWriter:
 
 class YoloReader:
 
-    def __init__(self, file_path, image, class_list_path=None):
+    def __init__(self, file_path, image, class_list_path=None, fallback_classes=None):
         # shapes type:
         # [labbel, [(x1,y1), (x2,y2), (x3,y3), (x4,y4)], color, color, difficult]
         self.shapes = []
@@ -112,9 +112,9 @@ class YoloReader:
 
         try:
             with open(self.class_list_path, 'r') as classes_file:
-                self.classes = classes_file.read().strip('\n').split('\n')
+                self.classes = [line for line in classes_file.read().strip('\n').split('\n') if line]
         except FileNotFoundError:
-            self.classes = []
+            self.classes = list(fallback_classes) if fallback_classes else []
 
         img_size = [image.height(), image.width(),
                     1 if image.isGrayscale() else 3]
